@@ -1,77 +1,63 @@
 import logging
-import typing as t
 
 from fastapi import (
     FastAPI,
     Request,
 )
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from fastapi.responses import Response
+from fastapi_rfc9457 import Problem
+from fastapi_rfc9457.handlers import make_handlers
+from fastapi_rfc9457.server import (
+    add_problem_handlers,
+    get_problem_docs_router,
+)
 
-ERROR_YAG_OP = (1409, "webapi operational error")
-ERROR_ACCOUNTSVC = (1408, "accountsvc error")
-ERROR_APPSVC = (1409, "appsvc error")
-ERROR_JUKEBOXSVC = (1410, "jukeboxsvc error")
-ERROR_UNKNOWN = (1500, "unknown error")
+PROBLEM_DOCS_PREFIX = "/api/problems"
 
 log = logging.getLogger("webapi")
 
 
-class BizException(Exception):
-    def __init__(self, code: t.Optional[int] = None, message: t.Optional[t.Any] = None) -> None:
-        self.code = code
-        self.message = message
-        super().__init__(message)
+class BizProblem(Problem, abstract=True):
+    """Base for errors raised by webapi's business layer."""
+
+    status = 409
 
 
-class YagOpException(BizException):
-    def __init__(self, message: t.Optional[t.Any] = None) -> None:
-        code = ERROR_YAG_OP[0]
-        message = message or ERROR_YAG_OP[1]
-        super().__init__(code, message)
+class YagOpProblem(BizProblem):
+    """webapi failed to perform the requested operation."""
+
+    title = "webapi operational error"
 
 
-class AccountSvcException(BizException):
-    def __init__(self, message: t.Optional[t.Any] = None) -> None:
-        code = ERROR_ACCOUNTSVC[0]
-        message = message or ERROR_ACCOUNTSVC[1]
-        super().__init__(code, message)
+class YagSvcProblem(BizProblem):
+    """The yagsvc call failed."""
 
-
-class AppSvcException(BizException):
-    def __init__(self, message: t.Optional[t.Any] = None) -> None:
-        code = ERROR_APPSVC[0]
-        message = message or ERROR_APPSVC[1]
-        super().__init__(code, message)
-
-
-class JukeboxSvcException(BizException):
-    def __init__(self, message: t.Optional[t.Any] = None) -> None:
-        code = ERROR_JUKEBOXSVC[0]
-        message = message or ERROR_JUKEBOXSVC[1]
-        super().__init__(code, message)
+    title = "yagsvc error"
 
 
 def init_app(app: FastAPI) -> None:
-    """Inits error handlers. HTTPExceptions keep FastAPI's default handling."""
+    """Inits RFC 9457 error handlers: every error answers with application/problem+json.
+
+    `strip_debug=True` keeps 500 bodies generic and redacts the offending input on 422s.
+    """
+    add_problem_handlers(app, strip_debug=True)
+    app.include_router(get_problem_docs_router(), prefix=PROBLEM_DOCS_PREFIX)
+
+    # the library's handlers don't log, so wrap the ones webapi logs from
+    handlers = make_handlers(strip_debug=True, instance_from_request=True)
 
     @app.exception_handler(Exception)
-    async def handle_exception(request: Request, e: Exception) -> JSONResponse:
+    async def handle_exception(request: Request, e: Exception) -> Response:
         log.exception(e)
-        return JSONResponse({"code": ERROR_UNKNOWN[0], "message": ERROR_UNKNOWN[1]}, status_code=500)
+        return await handlers[Exception](request, e)
 
     @app.exception_handler(RequestValidationError)
-    @app.exception_handler(ValidationError)
-    async def handle_validation_error(request: Request, e: RequestValidationError | ValidationError) -> JSONResponse:
-        errors = e.errors() if isinstance(e, RequestValidationError) else e.errors(include_context=False)
-        res = {"code": 1400, "message": jsonable_encoder(errors)}
-        log.error(res)
-        return JSONResponse(res, status_code=400)
+    async def handle_validation_error(request: Request, e: RequestValidationError) -> Response:
+        log.error(e.errors())
+        return await handlers[RequestValidationError](request, e)
 
-    @app.exception_handler(BizException)
-    async def handle_biz_exception(request: Request, e: BizException) -> JSONResponse:
-        res = {"code": e.code, "message": jsonable_encoder(e.message)}
-        log.error(res)
-        return JSONResponse(res, status_code=409)
+    @app.exception_handler(Problem)
+    async def handle_problem(request: Request, e: Problem) -> Response:
+        log.error(str(e))
+        return await handlers[Problem](request, e)

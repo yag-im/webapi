@@ -9,7 +9,6 @@ from pydantic import (
     Field,
 )
 
-from webapi.dto.account import MyStuffType
 from webapi.dto.fields import ByName
 
 
@@ -161,17 +160,6 @@ class SearchAppsOrderBy(StrEnum):
     TS_ADDED = "ts_added"
     YEAR_RELEASED = "year_released"
     NAME = "name"
-
-
-class SearchAppsRequestOutDTO(BaseModel):
-    app_name: t.Optional[str] = Field(default=None, min_length=3)
-    publisher_name: t.Optional[str] = None
-    my_stuff: t.Optional[t.Annotated[MyStuffType, ByName()]] = None
-    user_id: t.Optional[int] = None
-    lang: t.Optional[str] = None
-    offset: int = 0
-    limit: int = 100
-    order_by: t.Optional[SearchAppsOrderBy] = SearchAppsOrderBy.TS_ADDED
 
 
 class SearchAppsResponseItem(BaseModel):

@@ -1,28 +1,32 @@
 import typing as t
+from http import HTTPStatus
 
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import httpx2
+
+from webapi.biz.errors import BizProblem
+
+CLIENT_TIMEOUT = httpx2.Timeout(10, connect=3)
 
 
-def get_requests_session(
-    total: int = 0,
-    backoff_factor: int = 3,
-    allowed_methods: t.Optional[list[str]] = None,
-    status_forcelist: t.Optional[list[int]] = None,
-) -> requests.Session:
-    # backoff_factor for 3: 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560
-    if not allowed_methods:
-        allowed_methods = ["GET", "POST"]
-    if not status_forcelist:
-        status_forcelist = [429]
-    retries = Retry(
-        total=total,
-        backoff_factor=backoff_factor,
-        allowed_methods=frozenset(allowed_methods),
-        status_forcelist=status_forcelist,
-    )
-    sess = requests.Session()
-    sess.mount("http://", HTTPAdapter(max_retries=retries))
-    sess.mount("https://", HTTPAdapter(max_retries=retries))
-    return sess
+class ClientResponse(t.Protocol):
+    """Common shape of the `Response` returned by generated clients' `sync_detailed`."""
+
+    @property
+    def status_code(self) -> HTTPStatus: ...
+
+    @property
+    def content(self) -> bytes: ...
+
+    @property
+    def parsed(self) -> t.Any: ...
+
+
+def parsed_or_raise[T](resp: ClientResponse, expected: type[T], exc: type[BizProblem]) -> T:
+    if resp.status_code != HTTPStatus.OK or not isinstance(resp.parsed, expected):
+        raise exc(detail=resp.content.decode(errors="replace"))
+    return resp.parsed
+
+
+def raise_for_status(resp: ClientResponse, exc: type[BizProblem]) -> None:
+    if resp.status_code != HTTPStatus.OK:
+        raise exc(detail=resp.content.decode(errors="replace"))

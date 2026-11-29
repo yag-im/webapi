@@ -22,3 +22,6 @@ venv.bak/
 dist
 
 secrets.env
+
+# generated API clients
+webapi/services/clients/yagsvc/

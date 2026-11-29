@@ -1,5 +1,4 @@
 import logging
-import os
 import typing as t
 from enum import StrEnum
 from http import HTTPStatus
@@ -16,6 +15,7 @@ from fastapi import (
     Response,
 )
 from fastapi.responses import RedirectResponse
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from webapi.api.const import HTTP_HEADER_X_AUTH_UID
 from webapi.models.account import UserDAO
 from webapi.models.auth import OAuthDAO
+from webapi.settings import Settings
 from webapi.sqldb import get_db
 
 log = logging.getLogger("webapi")
@@ -45,49 +46,57 @@ class ProviderUser(t.NamedTuple):
 
 
 oauth = OAuth()
-oauth.register(
-    Provider.GOOGLE,
-    client_id=os.getenv("GOOGLE_OAUTH_CLIENT_ID"),
-    client_secret=os.getenv("GOOGLE_OAUTH_CLIENT_SECRET"),
-    authorize_url="https://accounts.google.com/o/oauth2/auth",
-    access_token_url="https://accounts.google.com/o/oauth2/token",  # noqa: S106
-    api_base_url="https://www.googleapis.com/",
-    client_kwargs={"scope": "https://www.googleapis.com/auth/userinfo.email"},
-)
-oauth.register(
-    Provider.DISCORD,
-    client_id=os.getenv("DISCORD_OAUTH_CLIENT_ID"),
-    client_secret=os.getenv("DISCORD_OAUTH_CLIENT_SECRET"),
-    authorize_url="https://discord.com/api/oauth2/authorize",
-    authorize_params={"prompt": "consent"},
-    access_token_url="https://discord.com/api/oauth2/token",  # noqa: S106
-    api_base_url="https://discord.com/",
-    client_kwargs={"scope": "identify email"},
-)
-oauth.register(
-    Provider.REDDIT,
-    client_id=os.getenv("REDDIT_OAUTH_CLIENT_ID"),
-    client_secret=os.getenv("REDDIT_OAUTH_CLIENT_SECRET"),
-    authorize_url="https://www.reddit.com/api/v1/authorize",
-    access_token_url="https://www.reddit.com/api/v1/access_token",  # noqa: S106
-    api_base_url="https://oauth.reddit.com/",
-    # reddit does not expose the user's email to 3rd parties; its API rejects generic user agents
-    user_agent="yag-webapi",
-    client_kwargs={"scope": "identity"},
-)
-oauth.register(
-    Provider.TWITCH,
-    client_id=os.getenv("TWITCH_OAUTH_CLIENT_ID"),
-    client_secret=os.getenv("TWITCH_OAUTH_CLIENT_SECRET"),
-    authorize_url="https://id.twitch.tv/oauth2/authorize",
-    access_token_url="https://id.twitch.tv/oauth2/token",  # noqa: S106
-    api_base_url="https://api.twitch.tv/helix/",
-    client_kwargs={
-        "scope": "user:read:email",
-        "token_endpoint_auth_method": "client_secret_post",
-        "headers": {"Client-Id": os.getenv("TWITCH_OAUTH_CLIENT_ID", "")},
-    },
-)
+
+
+def _secret(value: t.Optional[SecretStr]) -> t.Optional[str]:
+    return value.get_secret_value() if value else None
+
+
+def init_oauth(settings: Settings) -> None:
+    oauth.register(
+        Provider.GOOGLE,
+        client_id=settings.google_oauth_client_id,
+        client_secret=_secret(settings.google_oauth_client_secret),
+        authorize_url="https://accounts.google.com/o/oauth2/auth",
+        access_token_url="https://accounts.google.com/o/oauth2/token",  # noqa: S106
+        api_base_url="https://www.googleapis.com/",
+        client_kwargs={"scope": "https://www.googleapis.com/auth/userinfo.email"},
+    )
+    oauth.register(
+        Provider.DISCORD,
+        client_id=settings.discord_oauth_client_id,
+        client_secret=_secret(settings.discord_oauth_client_secret),
+        authorize_url="https://discord.com/api/oauth2/authorize",
+        authorize_params={"prompt": "consent"},
+        access_token_url="https://discord.com/api/oauth2/token",  # noqa: S106
+        api_base_url="https://discord.com/",
+        client_kwargs={"scope": "identify email"},
+    )
+    oauth.register(
+        Provider.REDDIT,
+        client_id=settings.reddit_oauth_client_id,
+        client_secret=_secret(settings.reddit_oauth_client_secret),
+        authorize_url="https://www.reddit.com/api/v1/authorize",
+        access_token_url="https://www.reddit.com/api/v1/access_token",  # noqa: S106
+        api_base_url="https://oauth.reddit.com/",
+        # reddit does not expose the user's email to 3rd parties; its API rejects generic user agents
+        user_agent="yag-webapi",
+        client_kwargs={"scope": "identity"},
+    )
+    oauth.register(
+        Provider.TWITCH,
+        client_id=settings.twitch_oauth_client_id,
+        client_secret=_secret(settings.twitch_oauth_client_secret),
+        authorize_url="https://id.twitch.tv/oauth2/authorize",
+        access_token_url="https://id.twitch.tv/oauth2/token",  # noqa: S106
+        api_base_url="https://api.twitch.tv/helix/",
+        client_kwargs={
+            "scope": "user:read:email",
+            "token_endpoint_auth_method": "client_secret_post",
+            "headers": {"Client-Id": settings.twitch_oauth_client_id or ""},
+        },
+    )
+
 
 # provider -> (user info endpoint, user info parser)
 USER_INFO: dict[Provider, tuple[str, t.Callable[[t.Any], ProviderUser]]] = {

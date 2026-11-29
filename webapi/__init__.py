@@ -1,6 +1,4 @@
-import json
 import logging
-import os
 import typing as t
 from pathlib import Path
 
@@ -18,33 +16,36 @@ from starlette.middleware.sessions import SessionMiddleware
 from webapi.api.account import bp as account_bp
 from webapi.api.app import bp as app_bp
 from webapi.api.auth import bp as auth_bp
+from webapi.api.auth import init_oauth
 from webapi.api.cluster import bp as cluster_bp
 from webapi.biz import (
     errors,
     log_handler,
 )
 from webapi.proxy_fix import ProxyFixMiddleware
+from webapi.settings import get_settings
 from webapi.sqldb import init_db
 
 log = logging.getLogger("webapi")
 
-BEHIND_PROXY = os.environ.get("BEHIND_PROXY", "false").lower() == "true"
 STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app() -> FastAPI:
-    log_handler.init()
+    settings = get_settings()
+    log_handler.init(settings.log_format)
     init_db(
         URL.create(
             "postgresql+psycopg",
-            username=os.environ["SQLDB_USERNAME"],
-            password=os.environ["SQLDB_PASSWORD"],
-            host=os.environ["SQLDB_HOST"],
-            port=int(os.environ["SQLDB_PORT"]),
-            database=os.environ["SQLDB_DBNAME"],
+            username=settings.sqldb_username,
+            password=settings.sqldb_password.get_secret_value(),
+            host=settings.sqldb_host,
+            port=settings.sqldb_port,
+            database=settings.sqldb_dbname,
         ),
-        json.loads(os.environ.get("SQLDB_ENGINE_OPTIONS", "{}")),
+        settings.sqldb_engine_options,
     )
+    init_oauth(settings)
 
     app = FastAPI(title="webapi", version="1.0.0", openapi_url="/api/specs/", docs_url=None, redoc_url=None)
     errors.init_app(app)
@@ -72,9 +73,11 @@ def create_app() -> FastAPI:
         return await call_next(request)
 
     # user auth: signed cookie based session
-    app.add_middleware(SessionMiddleware, secret_key=os.environ["SECRET_KEY"], max_age=None, same_site="lax")
+    app.add_middleware(
+        SessionMiddleware, secret_key=settings.secret_key.get_secret_value(), max_age=None, same_site="lax"
+    )
     # must be the outermost middleware
-    if BEHIND_PROXY:
+    if settings.behind_proxy:
         app.add_middleware(ProxyFixMiddleware)
 
     return app

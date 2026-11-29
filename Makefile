@@ -6,6 +6,8 @@ export
 
 APP_NAME := webapi
 DOCKER_IMAGE_TAG := $(APP_NAME):dev
+CLIENTS_DIR := webapi/services/clients
+CLIENTS := yagsvc
 
 .PHONY: help
 help: ## This help
@@ -21,6 +23,7 @@ bootstrap: ## Perform a bootstrap
 	# deleting as there may be a conflict when running inside a devcontainer vs local host
 	rm -rf .venv
 	command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/install.sh | sh
+	$(MAKE) generate-clients
 	# uv creates .venv and installs the app with all dependency groups
 	uv sync
 	# install pre-commit hooks
@@ -42,6 +45,7 @@ clean: ## Remove all generated artifacts (except .venv and .env)
 	rm -rf .ruff_cache
 	rm -rf .pytest_cache
 	rm -rf dist
+	rm -rf $(addprefix $(CLIENTS_DIR)/,$(CLIENTS))
 
 .PHONY: docker-run
 docker-run: ## Run dev docker image
@@ -61,7 +65,23 @@ docker-build: ## Build docker image
 
 .PHONY: gha-build
 gha-build: ## GitHub action: install all deps, lint, test and build app
+	$(MAKE) generate-clients
 	uv sync --locked
 	$(MAKE) lint
 	$(MAKE) test
 	$(MAKE) build
+
+.PHONY: update-clients
+update-clients: ## Fetch OpenAPI specs from running services and regenerate clients
+	curl -sSf $(APP_YAGSVC_URL)/openapi.json | python3 -m json.tool > $(CLIENTS_DIR)/yagsvc.json
+	$(MAKE) generate-clients
+
+.PHONY: generate-clients
+generate-clients: ## Generate API clients from OpenAPI specs
+	for c in $(CLIENTS); do \
+		uv run --only-group codegen openapi-python-client generate --overwrite \
+			--config $(CLIENTS_DIR)/codegen/$$c.yaml \
+			--path $(CLIENTS_DIR)/$$c.json \
+			--output-path $(CLIENTS_DIR)/$$c || exit 1; \
+		rm -f $(CLIENTS_DIR)/$$c/pyproject.toml; \
+	done
