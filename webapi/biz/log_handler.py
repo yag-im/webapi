@@ -60,4 +60,3 @@ def init(log_format: LogFormat = "json") -> None:
 
     # talkative modules:
     logging.getLogger("httpcore").setLevel(logging.INFO)
-    # logging.getLogger("sqlalchemy").setLevel(logging.DEBUG)

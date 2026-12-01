@@ -1,5 +1,6 @@
 import functools
 import typing as t
+from http import HTTPStatus
 
 from webapi.biz.errors import YagSvcProblem
 from webapi.dto.account import (
@@ -12,6 +13,9 @@ from webapi.services.clients.yagsvc.yagsvc_client import Client
 from webapi.services.clients.yagsvc.yagsvc_client import models as yagsvc_models
 from webapi.services.clients.yagsvc.yagsvc_client.api.account import (
     get_user as _get_user,
+)
+from webapi.services.clients.yagsvc.yagsvc_client.api.account import (
+    oauth_sign_in as _oauth_sign_in,
 )
 from webapi.services.clients.yagsvc.yagsvc_client.api.account import (
     patch_user as _patch_user,
@@ -53,6 +57,35 @@ def _client() -> Client:
 
 def get_user(user_id: int) -> GetUserResponseDTO:
     resp = _get_user.sync_detailed(user_id=user_id, client=_client())
+    user = parsed_or_raise(resp, yagsvc_models.UserRead, YagSvcProblem)
+    return GetUserResponseDTO.model_validate(user.to_dict())
+
+
+def find_user(user_id: int) -> t.Optional[GetUserResponseDTO]:
+    """Same as `get_user`, but returns None if the user doesn't exist."""
+    resp = _get_user.sync_detailed(user_id=user_id, client=_client())
+    if resp.status_code == HTTPStatus.NOT_FOUND:
+        return None
+    user = parsed_or_raise(resp, yagsvc_models.UserRead, YagSvcProblem)
+    return GetUserResponseDTO.model_validate(user.to_dict())
+
+
+def oauth_sign_in(
+    provider: str,
+    provider_user_id: str,
+    token: dict[str, t.Any],
+    email: t.Optional[str],
+    name: t.Optional[str],
+) -> GetUserResponseDTO:
+    """Returns the user bound to the provider account; yagsvc creates both the binding and the user if missing."""
+    body = yagsvc_models.OAuthSignIn(
+        provider=provider,
+        provider_user_id=provider_user_id,
+        token=yagsvc_models.OAuthSignInToken.from_dict(token),
+        email=email,
+        name=name,
+    )
+    resp = _oauth_sign_in.sync_detailed(client=_client(), body=body)
     user = parsed_or_raise(resp, yagsvc_models.UserRead, YagSvcProblem)
     return GetUserResponseDTO.model_validate(user.to_dict())
 

@@ -11,7 +11,6 @@ Create *.devcontainer/secrets.env* file:
 
     # signs the user session cookie
     APP_SECRET_KEY=***VALUE***
-    APP_SQLDB_PASSWORD=***VALUE***
 
     # https://discord.com/developers/applications/1251213147776225341/oauth2
     # https://console.cloud.google.com/apis/credentials/oauthclient/454405087013-0pc1gvsivodjea0dkhb5uqtop3acrkl8.apps.googleusercontent.com?authuser=2&project=yag-im
@@ -32,7 +31,6 @@ Create *.devcontainer/secrets.env* file:
 The following devcontainers should be up and running:
 
     yagsvc
-    sqldb
 
 Then simply open this project in any IDE that supports devcontainers (VSCode is recommended).
 

@@ -6,7 +6,6 @@
     "runArgs": [
         "--name=yag-webapi",
         "--add-host=yagsvc.yag.dc:host-gateway",
-        "--add-host=sqldb.yag.dc:host-gateway",
         "--env-file=${localWorkspaceFolder}/.devcontainer/.env",
         "--env-file=${localWorkspaceFolder}/.devcontainer/secrets.env"
     ],

@@ -263,6 +263,58 @@
                 }
             }
         },
+        "/users/oauth/sign_in": {
+            "post": {
+                "tags": [
+                    "account"
+                ],
+                "summary": "Sign in a user through an OAuth provider",
+                "description": "Return the user bound to the ``provider``/``provider_user_id`` account, creating the OAuth link and the user (from ``email`` and ``name``) when missing. The provider ``token`` is stored on the OAuth link. Inactive users are returned as is; callers must check ``is_active``.",
+                "operationId": "oauth_sign_in",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OAuthSignIn"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserRead"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "The request failed validation.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ValidationProblem"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "The server encountered an unexpected condition.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/InternalServerError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/apps/{app_release_uuid}": {
             "get": {
                 "tags": [
@@ -5195,6 +5247,56 @@
                     "node_id"
                 ],
                 "title": "NodeNotFound"
+            },
+            "OAuthSignIn": {
+                "properties": {
+                    "provider": {
+                        "type": "string",
+                        "maxLength": 50,
+                        "title": "Provider"
+                    },
+                    "provider_user_id": {
+                        "type": "string",
+                        "maxLength": 256,
+                        "title": "Provider User Id"
+                    },
+                    "token": {
+                        "additionalProperties": true,
+                        "type": "object",
+                        "title": "Token"
+                    },
+                    "email": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Email"
+                    },
+                    "name": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Name"
+                    }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                    "provider",
+                    "provider_user_id",
+                    "token"
+                ],
+                "title": "OAuthSignIn",
+                "description": "OAuth provider account to sign in with."
             },
             "OvhClusterNodeDescr": {
                 "properties": {

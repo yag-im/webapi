@@ -16,15 +16,12 @@ from fastapi import (
 )
 from fastapi.responses import RedirectResponse
 from pydantic import SecretStr
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from webapi.api.const import HTTP_HEADER_X_AUTH_UID
-from webapi.models.account import UserDAO
-from webapi.models.auth import OAuthDAO
+from webapi.dto.account import GetUserResponseDTO
+from webapi.services import yagsvc
 from webapi.settings import Settings
-from webapi.sqldb import get_db
 
 log = logging.getLogger("webapi")
 
@@ -112,43 +109,34 @@ USER_INFO: dict[Provider, tuple[str, t.Callable[[t.Any], ProviderUser]]] = {
     ),
 }
 
-DbSession = t.Annotated[Session, Depends(get_db)]
 
-
-def get_current_user(request: Request, db: DbSession) -> t.Optional[UserDAO]:
+def get_current_user(request: Request) -> t.Optional[GetUserResponseDTO]:
     user_id = request.session.get(SESSION_USER_ID)
-    return db.get(UserDAO, user_id) if user_id is not None else None
+    return yagsvc.find_user(user_id) if user_id is not None else None
 
 
-CurrentUser = t.Annotated[t.Optional[UserDAO], Depends(get_current_user)]
+CurrentUser = t.Annotated[t.Optional[GetUserResponseDTO], Depends(get_current_user)]
 
 
-def login_required(user: CurrentUser) -> UserDAO:
+def login_required(user: CurrentUser) -> GetUserResponseDTO:
     if user is None:
         raise HTTPException(HTTPStatus.UNAUTHORIZED)
     return user
 
 
-LoggedInUser = t.Annotated[UserDAO, Depends(login_required)]
+LoggedInUser = t.Annotated[GetUserResponseDTO, Depends(login_required)]
 
 
-def sign_in_user(db: Session, provider: Provider, token: dict, provider_user: ProviderUser) -> t.Optional[int]:
+def sign_in_user(provider: Provider, token: dict, provider_user: ProviderUser) -> t.Optional[int]:
     """Returns id of the local user bound to the provider account (created if missing), or None if inactive."""
-    oauth_rec = db.scalars(
-        select(OAuthDAO).filter_by(provider=provider.value, provider_user_id=provider_user.id)
-    ).one_or_none()
-    if oauth_rec is None:
-        oauth_rec = OAuthDAO(provider=provider.value, provider_user_id=provider_user.id, token=token)
-    user = oauth_rec.user
-    if user is None:
-        # If this OAuth token doesn't have an associated local account,
-        # create a new local user account for this user.
-        # Remember that `email` can be None, e.g. if the user declines
-        # to publish their email address on Google!
-        user = UserDAO(email=provider_user.email, name=provider_user.name)
-        oauth_rec.user = user
-        db.add(oauth_rec)
-        db.commit()
+    # `email` can be None, e.g. if the user declines to publish their email address on Google
+    user = yagsvc.oauth_sign_in(
+        provider=provider.value,
+        provider_user_id=provider_user.id,
+        token=token,
+        email=provider_user.email,
+        name=provider_user.name,
+    )
     return user.id if user.is_active else None
 
 
@@ -196,7 +184,7 @@ async def login(request: Request, provider: Provider, next_url: t.Optional[str] 
 
 
 @bp.get("/login/{provider}/authorized", include_in_schema=False, name="oauth_authorized")
-async def oauth_authorized(request: Request, provider: Provider, db: DbSession) -> RedirectResponse:
+async def oauth_authorized(request: Request, provider: Provider) -> RedirectResponse:
     next_url = request.session.pop(SESSION_NEXT_URL, None) or "/"
     client = oauth.create_client(provider)
     try:
@@ -212,7 +200,7 @@ async def oauth_authorized(request: Request, provider: Provider, db: DbSession) 
         return RedirectResponse("/", status_code=HTTPStatus.FOUND)
     provider_user = parse_user_info(resp.json())
 
-    user_id = await run_in_threadpool(sign_in_user, db, provider, dict(token), provider_user)
+    user_id = await run_in_threadpool(sign_in_user, provider, dict(token), provider_user)
     if user_id is not None:
         request.session[SESSION_USER_ID] = user_id
         log.debug("successfully signed in with %s.", provider)

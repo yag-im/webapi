@@ -10,7 +10,6 @@ from fastapi import (
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import URL
 from starlette.middleware.sessions import SessionMiddleware
 
 from webapi.api.account import bp as account_bp
@@ -24,7 +23,6 @@ from webapi.biz import (
 )
 from webapi.proxy_fix import ProxyFixMiddleware
 from webapi.settings import get_settings
-from webapi.sqldb import init_db
 
 log = logging.getLogger("webapi")
 
@@ -34,17 +32,6 @@ STATIC_DIR = Path(__file__).parent / "static"
 def create_app() -> FastAPI:
     settings = get_settings()
     log_handler.init(settings.log_format)
-    init_db(
-        URL.create(
-            "postgresql+psycopg",
-            username=settings.sqldb_username,
-            password=settings.sqldb_password.get_secret_value(),
-            host=settings.sqldb_host,
-            port=settings.sqldb_port,
-            database=settings.sqldb_dbname,
-        ),
-        settings.sqldb_engine_options,
-    )
     init_oauth(settings)
 
     app = FastAPI(title="webapi", version="1.0.0", openapi_url="/api/specs/", docs_url=None, redoc_url=None)
